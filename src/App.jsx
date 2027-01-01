@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+﻿import React, { useState, useEffect } from 'react';
+
 import './App.css';
 import lightlogo from './images/2.png';
 
@@ -8,16 +8,74 @@ function Api() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showModal, setShowModal] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    axios
-      .get('https://restcountries.com/v3.1/all')
-      .then((response) => {
-        // Filter out Israel
-        const filteredCountries = response.data.filter(country => country.name.common !== 'Israel');
-        setCountries(filteredCountries);
-      })
-      .catch((error) => console.error(error));
+    let cancelled = false;
+
+    async function loadCountries() {
+      try {
+        let allCountries = [];
+        let offset = 0;
+        const limit = 100;
+
+        while (true) {
+          const response = await fetch(
+            `/api/countries?limit=${limit}&offset=${offset}&response_fields=names.common,capitals,flag.url_png,region,population,currencies,languages`
+          );
+
+          if (!response.ok) {
+            throw new Error(`Country API returned HTTP ${response.status}`);
+          }
+
+          const result = await response.json();
+          const page = result?.data?.objects || [];
+
+          allCountries = [...allCountries, ...page];
+
+          if (!result?.data?.meta?.more) break;
+
+          offset += limit;
+        }
+
+        const mappedCountries = allCountries.map(country => ({
+          name: { common: country.names?.common || 'Unknown' },
+          flags: {
+            png: country.flag?.url_png || country.flag?.url_svg || ''
+          },
+          capital: (country.capitals || []).map(capital => capital.name),
+          population: country.population ?? 0,
+          region: country.region || '',
+          currencies: Object.fromEntries(
+            (country.currencies || []).map(currency => [
+              currency.code,
+              { name: currency.name, symbol: currency.symbol || '' }
+            ])
+          ),
+          languages: Object.fromEntries(
+            (country.languages || []).map(language => [
+              language.iso639_3 || language.bcp47 || language.name,
+              language.name
+            ])
+          )
+        }));
+
+        const filteredCountries = mappedCountries.filter(
+          country => country.name.common !== 'Israel' && country.flags.png
+        );
+
+        if (!cancelled) setCountries(filteredCountries);
+      } catch (error) {
+        console.error('Could not load countries:', error);
+        if (!cancelled) setLoadError(error.message);
+      }
+    }
+
+    loadCountries();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handlePrevious = () => {
@@ -39,7 +97,7 @@ function Api() {
   };
 
   if (!countries.length) {
-    return <div>Loading...</div>;
+    return <div>{loadError ? ("Loading failed: " + loadError) : "Loading..."}</div>;
   }
 
   const currentCountry = countries[currentIndex];
@@ -113,3 +171,6 @@ function Api() {
 }
 
 export default Api;
+
+
+
